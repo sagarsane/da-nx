@@ -19,8 +19,11 @@ async function loadSchema(schema) {
 
   const parser = new DOMParser();
   const dom = parser.parseFromString(html, 'text/html');
-  const jsonStr = dom.querySelector('code').textContent;
-  return JSON.parse(jsonStr);
+  try {
+    return JSON.parse(dom.querySelector('code').textContent);
+  } catch {
+    return { error: `Schema "${schema.name}" contains invalid JSON.` };
+  }
 }
 
 export async function loadSchemas(org, site) {
@@ -52,6 +55,11 @@ export async function loadSchemas(org, site) {
   }));
 
   const schemasObj = schemas.reduce((acc, schema) => {
+    if (schema.error) {
+      // eslint-disable-next-line no-console
+      console.warn(`Skipping schema "${schema.name}": ${schema.error}`);
+      return acc;
+    }
     acc[schema.name] = schema;
     // Delete the actual name as it should not be in the JSON
     delete acc[schema.name].name;
