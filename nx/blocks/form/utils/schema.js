@@ -10,8 +10,11 @@ async function loadCurrentSchema(schema) {
   const html = await resp.text();
   const parser = new DOMParser();
   const dom = parser.parseFromString(html, 'text/html');
-  const jsonStr = dom.querySelector('code').textContent;
-  return JSON.parse(jsonStr);
+  try {
+    return JSON.parse(dom.querySelector('code').textContent);
+  } catch {
+    return { error: `Schema "${schema.name}" contains invalid JSON.` };
+  }
 }
 
 async function loadSchemas() {
@@ -39,6 +42,11 @@ async function loadSchemas() {
   }));
 
   const schemasObj = schemas.reduce((acc, schema) => {
+    if (schema.error) {
+      // eslint-disable-next-line no-console
+      console.warn(`Skipping schema "${schema.id}": ${schema.error}`);
+      return acc;
+    }
     acc[schema.id] = schema;
     return acc;
   }, {});
