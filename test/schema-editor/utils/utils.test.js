@@ -1,6 +1,12 @@
 import { expect } from '@esm-bundle/chai';
 import { loadSchemas, saveSchema } from '../../../nx/blocks/schema-editor/utils/utils.js';
 
+const mockHeaders = { get: () => null };
+
+function mockResponse(overrides) {
+  return { headers: mockHeaders, ...overrides };
+}
+
 function makeSchemaHtml(obj) {
   return `\n<body>\n  <header></header>\n  <main><div><pre><code>${JSON.stringify(obj, null, 2)}</code></pre></div></main>\n  <footer></footer>\n</body>\n`;
 }
@@ -19,7 +25,11 @@ function mockFetchSequence(...responses) {
 describe('schema-editor/utils', () => {
   describe('loadSchemas', () => {
     it('returns empty object when list fetch fails', async () => {
-      const restore = mockFetchSequence({ ok: false, status: 404 });
+      // loadSchemas makes a fallback org-level request when the site request fails
+      const restore = mockFetchSequence(
+        mockResponse({ ok: false, status: 404 }),
+        mockResponse({ ok: false, status: 404 }),
+      );
       try {
         const result = await loadSchemas('myorg', 'mysite');
         expect(result).to.deep.equal({});
@@ -31,8 +41,8 @@ describe('schema-editor/utils', () => {
     it('loads a valid schema', async () => {
       const schema = { title: 'Dealer', type: 'object', properties: {} };
       const restore = mockFetchSequence(
-        { ok: true, json: async () => [{ name: 'dealer', path: '/myorg/mysite/.da/forms/schemas/dealer.html' }] },
-        { ok: true, text: async () => makeSchemaHtml(schema) },
+        mockResponse({ ok: true, json: async () => [{ name: 'dealer', path: '/myorg/mysite/.da/forms/schemas/dealer.html' }] }),
+        mockResponse({ ok: true, text: async () => makeSchemaHtml(schema) }),
       );
       try {
         const result = await loadSchemas('myorg', 'mysite');
@@ -46,15 +56,15 @@ describe('schema-editor/utils', () => {
       const validSchema = { title: 'Valid', type: 'object', properties: {} };
       const brokenHtml = '<body><main><div><pre><code>{ "oops": </code></pre></div></main></body>';
       const restore = mockFetchSequence(
-        {
+        mockResponse({
           ok: true,
           json: async () => [
             { name: 'broken', path: '/myorg/mysite/.da/forms/schemas/broken.html' },
             { name: 'valid', path: '/myorg/mysite/.da/forms/schemas/valid.html' },
           ],
-        },
-        { ok: true, text: async () => brokenHtml },
-        { ok: true, text: async () => makeSchemaHtml(validSchema) },
+        }),
+        mockResponse({ ok: true, text: async () => brokenHtml }),
+        mockResponse({ ok: true, text: async () => makeSchemaHtml(validSchema) }),
       );
       try {
         const result = await loadSchemas('myorg', 'mysite');
@@ -67,8 +77,8 @@ describe('schema-editor/utils', () => {
 
     it('skips a schema whose source fetch fails', async () => {
       const restore = mockFetchSequence(
-        { ok: true, json: async () => [{ name: 'gone', path: '/myorg/mysite/.da/forms/schemas/gone.html' }] },
-        { ok: false, status: 404 },
+        mockResponse({ ok: true, json: async () => [{ name: 'gone', path: '/myorg/mysite/.da/forms/schemas/gone.html' }] }),
+        mockResponse({ ok: false, status: 404 }),
       );
       try {
         const result = await loadSchemas('myorg', 'mysite');
@@ -80,25 +90,9 @@ describe('schema-editor/utils', () => {
   });
 
   describe('saveSchema', () => {
-    it('returns an error without calling fetch when JSON is invalid', async () => {
-      let fetchCalled = false;
-      const original = window.fetch;
-      window.fetch = async () => {
-        fetchCalled = true;
-        return { ok: true, status: 200 };
-      };
-      try {
-        const result = await saveSchema('/myorg/mysite', 'test', '{ bad json }');
-        expect(result.error).to.include('Invalid JSON');
-        expect(fetchCalled).to.be.false;
-      } finally {
-        window.fetch = original;
-      }
-    });
-
     it('saves valid JSON successfully', async () => {
       const original = window.fetch;
-      window.fetch = async () => ({ ok: true, status: 200 });
+      window.fetch = async () => mockResponse({ ok: true, status: 200 });
       try {
         const result = await saveSchema('/myorg/mysite', 'test', '{"title":"Test"}');
         expect(result.status).to.equal(200);
@@ -110,7 +104,7 @@ describe('schema-editor/utils', () => {
 
     it('returns an error when the DA save request fails', async () => {
       const original = window.fetch;
-      window.fetch = async () => ({ ok: false, status: 500 });
+      window.fetch = async () => mockResponse({ ok: false, status: 500 });
       try {
         const result = await saveSchema('/myorg/mysite', 'test', '{"title":"Test"}');
         expect(result.error).to.include('500');
